@@ -22,6 +22,30 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Locate Gradle project (unzip archive if needed)
+        shell: bash
+        run: |
+          set -e
+          if [ -f settings.gradle.kts ] || [ -f settings.gradle ]; then
+            echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          ZIP=$(find . -name '*.zip' -not -path './.git/*' | head -n1)
+          if [ -z "$ZIP" ]; then
+            echo "Не найден ни settings.gradle*, ни zip-архив с проектом"
+            exit 1
+          fi
+          echo "Распаковываю $ZIP"
+          DEST="$RUNNER_TEMP/src"
+          rm -rf "$DEST" && mkdir -p "$DEST"
+          unzip -q "$ZIP" -d "$DEST"
+          SETTINGS=$(find "$DEST" -maxdepth 3 \( -name settings.gradle.kts -o -name settings.gradle \) | head -n1)
+          if [ -z "$SETTINGS" ]; then
+            echo "В архиве нет settings.gradle(.kts)"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
       - name: Install SDK components (preinstalled sdkmanager)
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
@@ -42,6 +66,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build release APK
+        working-directory: ${{ env.PROJECT_DIR }}
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -58,5 +83,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-release
-          path: app/build/outputs/apk/release/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
